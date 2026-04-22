@@ -1,16 +1,20 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ja">
 <head>
     <meta charset="UTF-8">
     <title>ATH_LV Image by Export data</title>
     <script src="https://cdn.plot.ly/plotly-2.24.1.min.js"></script>
     <style>
         body { font-family: sans-serif; margin: 20px; background-color: #f5f5f5; }
-        .container { max-width: 1000px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .container { max-width: 1200px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
         h1 { color: #333; border-bottom: 2px solid #333; padding-bottom: 10px; }
         .controls { margin-bottom: 20px; padding: 15px; background: #e9ecef; border-radius: 5px; }
-        .graph-container { margin-bottom: 30px; border: 1px solid #ddd; border-radius: 5px; padding: 10px; }
         select { padding: 8px; width: 100%; max-width: 400px; margin-top: 10px; }
+        
+        .main-layout { display: flex; gap: 15px; align-items: flex-start; margin-top: 20px; }
+        .histogram-column { flex: 1; display: flex; flex-direction: column; gap: 15px; }
+        .scatter-column { flex: 1.2; }
+        .graph-box { background: #fff; border: 1px solid #ddd; border-radius: 4px; padding: 5px; min-height: 200px; }
     </style>
 </head>
 <body>
@@ -18,15 +22,21 @@
 <div class="container">
     <h1>🩸 ATH_LV Image generator 🔬</h1>
     <div class="controls">
-        <strong>1. ファイルを選択:</strong><br>
+        <strong>1. Select Files:</strong><br>
         <input type="file" id="fileInput" multiple accept=".csv"><br><br>
-        <strong>2. 解析するファイルを選択:</strong><br>
-        <select id="fileSelector"><option value="">ファイルを選択してください</option></select>
+        <strong>2. Select Drawing one:</strong><br>
+        <select id="fileSelector"><option value="">Select one File</option></select>
     </div>
 
-    <div id="rbc_graph" class="graph-container"></div>
-    <div id="plt_graph" class="graph-container"></div>
-    <div id="lmneb_graph" class="graph-container"></div>
+    <div class="main-layout">
+        <div class="histogram-column">
+            <div id="rbc_graph" class="graph-box"></div>
+            <div id="plt_graph" class="graph-box"></div>
+        </div>
+        <div class="scatter-column">
+            <div id="lmneb_graph" class="graph-box"></div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -36,13 +46,16 @@
 
     fileInput.addEventListener('change', (e) => {
         const files = e.target.files;
-        fileSelector.innerHTML = '<option value="">ファイルを選択してください</option>';
+        fileSelector.innerHTML = '<option value="">Select File</option>';
+        fileContents = {}; 
+        
         for (let file of files) {
             const reader = new FileReader();
             reader.onload = (event) => {
                 fileContents[file.name] = event.target.result;
                 const option = document.createElement('option');
-                option.value = file.name; option.text = file.name;
+                option.value = file.name; 
+                option.text = file.name;
                 fileSelector.appendChild(option);
             };
             reader.readAsText(file);
@@ -64,7 +77,6 @@
         for (let line of lines) {
             const l = line.trim();
             if (!l) continue;
-
             if (l.includes("RBC")) { mode = "RBC"; continue; }
             if (l.includes("PLT")) { mode = "PLT"; subMode = ""; continue; }
             if (l.includes("LMNEB")) { mode = "LMNEB"; subMode = ""; continue; }
@@ -73,66 +85,72 @@
             const numVals = l.split(/[;,]/).map(v => parseFloat(v.trim())).filter(v => !isNaN(v));
             if (numVals.length === 0) continue;
 
-            if (mode === "RBC") {
-                rbc.push(numVals);
-            } else if (mode === "PLT") {
-                if (subMode !== "") {
-                    pltSpecials.push({ type: subMode, x: numVals[0] });
-                } else {
-                    plt.push(numVals);
-                }
-            } else if (mode === "LMNEB") {
-                // 境界線(subModeあり)は無視し、プロットデータ(列数2-4)のみ取得
-                if (subMode === "" && numVals.length >= 2) {
-                    lmneb.push(numVals);
-                }
+            if (mode === "RBC") { rbc.push(numVals); }
+            else if (mode === "PLT") {
+                if (subMode !== "") pltSpecials.push({ type: subMode, x: numVals[0] });
+                else plt.push(numVals);
+            }
+            else if (mode === "LMNEB") {
+                if (subMode === "" && numVals.length >= 2) lmneb.push(numVals);
             }
         }
         drawGraphs(rbc, plt, lmneb, pltSpecials, fileName);
     }
 
-    function drawGraphs(rbc, plt, lmneb, pltSpecials, fileName) {
-        // --- RBC ---
-        Plotly.newPlot('rbc_graph', [{ 
-            y: rbc.map(d => d[1]), type: 'scatter', mode: 'lines', fill: 'tozeroy', line: {color: 'red'}, name: 'RBC' 
-        }], { title: `RBC Histogram: ${fileName}`, height: 250, margin: {t:40, b:40} });
+	 function drawGraphs(rbc, plt, lmneb, pltSpecials, fileName) {
+		const commonLayout = {
+			autosize: true,
+			margin: { t: 40, b: 40, l: 50, r: 20 },
+		};
 
-        // --- PLT ---
-        const pltShapes = pltSpecials.map(s => ({
-            type: 'line', x0: s.x, x1: s.x, yref: 'paper', y0: 0, y1: 1,
-            line: { color: 'blue', width: 2, dash: s.type === 'DOT' ? 'dash' : 'solid' }
-        }));
-        const pltAnnos = pltSpecials.map(s => ({
-            x: s.x, y: 1, yref: 'paper', text: s.x, showarrow: false, font: {color: 'blue', size: 10}, bgcolor: 'white', yshift: 10
-        }));
-        
-        Plotly.newPlot('plt_graph', [{ 
-            y: plt.map(d => d[1]), type: 'scatter', mode: 'lines', fill: 'tozeroy', line: {color: 'orange'}, name: 'PLT' 
-        }], { title: `PLT Histogram: ${fileName}`, height: 280, shapes: pltShapes, annotations: pltAnnos, margin: {t:40, b:40} });
+		Plotly.newPlot('rbc_graph', [{ 
+			y: rbc.map(d => d[1]), type: 'scatter', mode: 'lines', fill: 'tozeroy', line: {color: 'red'}, name: 'RBC' 
+		}], { 
+			...commonLayout,
+			title: `RBC Histogram: ${fileName}`, 
+			height: 300 
+		});
 
-        // --- LMNEB ---
-        if (lmneb.length > 0) {
-            Plotly.newPlot('lmneb_graph', [{
-                x: lmneb.map(d => d[0]),
-                y: lmneb.map(d => d[1]),
-                mode: 'markers',
-                marker: { 
-                    size: 2, 
-                    opacity: 0.6, 
-                    color: lmneb.map(d => d[2]), // 3列目の色データ
-                    colorscale: 'Jet' 
-                },
-                name: 'Cells'
-            }], {
-                title: `LMNEB Scattergram: ${fileName}`,
-                height: 550,
-                xaxis: { title: 'FSC' },
-                yaxis: { title: 'SSC' },
-                hovermode: 'closest'
-            });
-        }
-    }
+		const pltShapes = pltSpecials.map(s => ({
+			type: 'line', x0: s.x, x1: s.x, yref: 'paper', y0: 0, y1: 1,
+			line: { color: 'blue', width: 2, dash: s.type === 'DOT' ? 'dash' : 'solid' }
+		}));
+		const pltAnnos = pltSpecials.map(s => ({
+			x: s.x, y: 1, yref: 'paper', text: s.x, showarrow: false, font: {color: 'blue', size: 10}, bgcolor: 'white', yshift: 10
+		}));
+
+		Plotly.newPlot('plt_graph', [{ 
+			y: plt.map(d => d[1]), type: 'scatter', mode: 'lines', fill: 'tozeroy', line: {color: 'orange'}, name: 'PLT' 
+		}], { 
+			...commonLayout,
+			title: `PLT Histogram: ${fileName}`, 
+			height: 300, 
+			shapes: pltShapes, 
+			annotations: pltAnnos 
+		});
+
+		const data_scatter = [{
+			x: lmneb.map(d => d[0]),
+			y: lmneb.map(d => d[1]),
+			mode: 'markers',
+			type: 'scattergl',
+			marker: { size: 2, color: 'blue', opacity: 0.5 }
+		}];
+
+		Plotly.newPlot('lmneb_graph', data_scatter, { 
+			...commonLayout,
+			title: `LMNEB Scattergram: ${fileName}`, 
+			height: 615, 
+			xaxis: { title: 'FSC', automargin: true },
+			yaxis: { title: 'SSC', automargin: true }
+		});
+	}
+	
+	window.onresize = function() {
+		Plotly.Plots.resize('rbc_graph');
+		Plotly.Plots.resize('plt_graph');
+		Plotly.Plots.resize('lmneb_graph');
+	};
 </script>
-
 </body>
 </html>
